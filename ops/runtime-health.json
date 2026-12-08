@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "checked_at": "2026-12-08T08:18:50.330284+09:00",
+  "checked_at": "2026-12-09T05:53:04.131419+09:00",
   "status": "degraded",
   "feed_generated_at": "2026-12-07T11:47:19+09:00",
-  "latest_cycle_at": "2026-12-08T08:14:34.622015+09:00",
+  "latest_cycle_at": "2026-12-09T05:44:38.119843+09:00",
   "issues": [
     {
       "fingerprint": "feed-publication-stale",
