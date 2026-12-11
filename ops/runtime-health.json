@@ -1,15 +1,10 @@
 {
   "schema_version": 1,
-  "checked_at": "2026-12-11T13:46:29.901351+09:00",
+  "checked_at": "2026-12-12T07:26:32.713108+09:00",
   "status": "degraded",
-  "feed_generated_at": "2026-12-10T07:20:31+09:00",
-  "latest_cycle_at": "2026-12-11T13:24:31.177683+09:00",
+  "feed_generated_at": "2026-12-12T06:52:30+09:00",
+  "latest_cycle_at": "2026-12-12T07:05:11.006034+09:00",
   "issues": [
-    {
-      "fingerprint": "feed-publication-stale",
-      "component": "feed",
-      "severity": "warning"
-    },
     {
       "fingerprint": "candidate-needs-attention",
       "component": "analysis",
