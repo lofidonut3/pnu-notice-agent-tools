@@ -10,7 +10,9 @@ from typing import Any
 def cycle_summary(payload: dict[str, Any]) -> dict[str, Any]:
     processed = payload.get("processed") or []
     deliveries = payload.get("deliveries") or []
-    failures = sum(bool(item.get("error")) for item in [*processed, *deliveries])
+    scan = payload.get("scan") or {}
+    scan_warning_count = len(scan.get("warnings") or [])
+    failures = scan_warning_count + sum(bool(item.get("error")) for item in [*processed, *deliveries])
     return {
         "type": payload.get("type"),
         "completed_at": payload.get("completed_at"),
@@ -19,9 +21,12 @@ def cycle_summary(payload: dict[str, Any]) -> dict[str, Any]:
         "processed_status_counts": dict(Counter(str(item.get("status")) for item in processed)),
         "delivery_status_counts": dict(Counter(str(item.get("status")) for item in deliveries)),
         "error_count": failures,
-        "scan": {key: (payload.get("scan") or {}).get(key) for key in [
-            "cursor_status", "input_event_count", "selected_event_count", "candidate_count"
-        ]},
+        "scan": {
+            **{key: scan.get(key) for key in [
+                "cursor_status", "input_event_count", "selected_event_count", "candidate_count"
+            ]},
+            "warning_count": scan_warning_count,
+        },
     }
 
 

@@ -30,6 +30,7 @@ def run_scan(
     no_archive_catchup: bool = False,
     no_dedupe: bool = False,
     limit: int | None = None,
+    report_empty: bool = False,
 ) -> dict[str, Any] | None:
     scanned_at = now_iso()
     run_id = store.start_run(command="scan", started_at=scanned_at)
@@ -41,7 +42,8 @@ def run_scan(
         input_event_count: int = 0,
         candidate_count: int = 0,
         warnings: list[str] | None = None,
-    ) -> None:
+        cursor_status: str | None = None,
+    ) -> dict[str, Any] | None:
         store.finish_run(
             run_id,
             finished_at=now_iso(),
@@ -51,6 +53,15 @@ def run_scan(
             warnings=warnings,
         )
         store.commit()
+        if report_empty and cursor_status is not None:
+            return {
+                "cursor_status": cursor_status,
+                "input_event_count": input_event_count,
+                "selected_event_count": 0,
+                "candidate_count": candidate_count,
+                "warnings": warnings or [],
+            }
+        return None
 
     try:
         # A legacy scan with a limit may have cached a partially processed
@@ -66,12 +77,10 @@ def run_scan(
                 status="not_modified",
                 warnings=[],
             )
-            finish_run(status="ok")
-            return None
+            return finish_run(status="ok", cursor_status="not_modified")
 
         if result.feed is None:
-            finish_run(status="degraded", warnings=["feed response had no payload"])
-            return None
+            return finish_run(status="degraded", warnings=["feed response had no payload"], cursor_status="missing_payload")
 
         validate_feed(result.feed)
         feed_checked_at = result.feed.get("checked_at") or result.feed.get("generated_at")
@@ -87,8 +96,7 @@ def run_scan(
                 status="baseline",
                 warnings=[],
             )
-            finish_run(status="ok")
-            return None
+            return finish_run(status="ok", cursor_status="baseline")
 
         selection = select_new_events(result.feed, previous_cursor)
         warnings = list(selection.warnings)
@@ -153,7 +161,7 @@ def run_scan(
             warnings=warnings,
         )
 
-        if not candidates:
+        if not candidates and not report_empty:
             return None
 
         return {
