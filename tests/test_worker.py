@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -176,21 +177,65 @@ def test_stale_processing_candidate_is_recovered(tmp_path: Path) -> None:
         assert [item["candidate_id"] for item in recovered] == ["candidate-1"]
 
 
-def test_deferred_provider_retry_is_bounded_to_enabled_unprocessed_candidates(tmp_path):
-    now = "2026-03-01T00:00:00+09:00"
+@pytest.mark.parametrize(("attempts", "days"), [(5, 1), (6, 2), (7, 4), (8, 7), (50, 7)])
+def test_deferred_provider_retry_after_increasing_cooldown(tmp_path, attempts, days):
+    failed_at = datetime.fromisoformat("2026-03-01T00:00:00+09:00")
     with NoticeStore(tmp_path / "state.sqlite3") as store:
-        store.upsert_profile({"id": "watch-1", "revision": "1"}, now=now)
+        store.upsert_profile({"id": "watch-1", "revision": "1"}, now=failed_at.isoformat())
         store.insert_candidate(_candidate())
         store._execute(
-            "update candidates set status='needs_attention', attempts=5, updated_at=?, last_error=?",
-            (now, "NvidiaAPIError: NVIDIA JSON response was truncated at the output limit"),
+            "update candidates set status='needs_attention', attempts=?, updated_at=?, last_error=?",
+            (attempts, failed_at.isoformat(), "NvidiaAPIError: NVIDIA JSON response was truncated at the output limit"),
         )
-        assert not store.deferred_analysis_retry(5, "2026-02-28T00:00:00+09:00")
-        assert len(store.deferred_analysis_retry(5, now)) == 1
-        store._execute("update candidates set attempts=6")
+        due = failed_at + timedelta(days=days)
+        assert not store.deferred_analysis_retry(5, due - timedelta(microseconds=1))
+        assert [c["candidate_id"] for c in store.deferred_analysis_retry(5, due)] == ["candidate-1"]
+
+
+def test_deferred_provider_retry_preserves_eligibility_and_delivery_guards(tmp_path):
+    now = datetime.fromisoformat("2026-08-01T00:00:00+09:00")
+    with NoticeStore(tmp_path / "state.sqlite3") as store:
+        store.upsert_profile({"id": "watch-1", "revision": "1"}, now=now.isoformat())
+        for label in ("invalid-time", "old-revision", "outbox", "receipt", "result", "uncertain", "valid"):
+            store.insert_candidate({**_candidate(), "candidate_id": label, "event_id": label})
+        store._execute(
+            "update candidates set status='needs_attention', attempts=6, last_error=?",
+            ("NvidiaAPIError: NVIDIA API request failed: timed out",),
+        )
+        store._execute("update candidates set updated_at='' where candidate_id='invalid-time'")
+        store._execute("update candidates set profile_revision='old' where candidate_id='old-revision'")
+        store._execute("update candidates set result_json='{}' where candidate_id='result'")
+        store._execute("update candidates set last_error='analysis remained uncertain' where candidate_id='uncertain'")
+        store.enqueue_notification({
+            "outbox_id": "outbox-id", "candidate_id": "outbox", "watch_id": "watch-1",
+            "event_id": "outbox", "decision_hash": "hash", "recipient": "test@example.test",
+            "payload": {}, "created_at": now.isoformat(), "updated_at": now.isoformat(),
+        })
+        store.record_receipt({
+            "receipt_id": "receipt-id", "candidate_id": "receipt", "watch_id": "watch-1",
+            "event_id": "receipt", "status": "sent", "created_at": now.isoformat(),
+        })
+        assert [c["candidate_id"] for c in store.deferred_analysis_retry(5, now)] == ["valid"]
+        store.disable_profile("watch-1", now=now.isoformat())
         assert not store.deferred_analysis_retry(5, now)
-        store._execute("update candidates set attempts=5, last_error='analysis remained uncertain'")
-        assert not store.deferred_analysis_retry(5, now)
+
+
+def test_deferred_provider_retry_leaves_room_for_pending_work(tmp_path, monkeypatch):
+    now = "2026-08-01T00:00:00+09:00"
+    monkeypatch.setattr("pnu_event_gate.worker.now_iso", lambda: now)
+    with NoticeStore(tmp_path / "state.sqlite3") as store:
+        store.upsert_profile({"id": "watch-1", "revision": "1"}, now=now)
+        for label in ("recover-a", "recover-b", "pending-a", "pending-b"):
+            store.insert_candidate({**_candidate(), "candidate_id": label, "event_id": label})
+        store._execute(
+            "update candidates set status='needs_attention', attempts=6, last_error=? where candidate_id like 'recover-%'",
+            ("NvidiaAPIError: NVIDIA API request failed: timed out",),
+        )
+        assert [c["candidate_id"] for c in _pending_candidates(store, process_limit=1)] == ["pending-a"]
+        assert [c["candidate_id"] for c in _pending_candidates(store, process_limit=2)] == ["pending-a", "recover-a"]
+        assert [c["candidate_id"] for c in _pending_candidates(store, process_limit=3)] == [
+            "pending-a", "pending-b", "recover-a",
+        ]
 
 
 def _candidate() -> dict[str, Any]:

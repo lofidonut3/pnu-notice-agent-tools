@@ -545,24 +545,34 @@ class NoticeStore:
             ).fetchall()
         return [self._candidate_from_row(row) for row in rows]
 
-    def deferred_analysis_retry(self, attempts: int, before: str) -> list[dict[str, Any]]:
+    def deferred_analysis_retry(self, max_attempts: int, now: datetime) -> list[dict[str, Any]]:
         rows = self._execute(
             """
-            select c.* from candidates c
+            select c.candidate_id, c.attempts, c.updated_at from candidates c
             join profiles p on p.watch_id = c.watch_id and p.revision = c.profile_revision
             where p.enabled = 1 and c.status = 'needs_attention'
-              and c.attempts = ? and c.updated_at <= ? and c.result_json is null
+              and c.attempts >= ? and c.result_json is null
               and c.last_error in (
                 'NvidiaAPIError: NVIDIA API request failed: The read operation timed out',
                 'NvidiaAPIError: NVIDIA API request failed: timed out',
                 'NvidiaAPIError: NVIDIA JSON response was truncated at the output limit'
               )
               and not exists (select 1 from notification_outbox o where o.candidate_id = c.candidate_id)
-            order by c.updated_at, c.candidate_id limit 1
+              and not exists (select 1 from notification_receipts r where r.candidate_id = c.candidate_id)
+            order by c.updated_at, c.candidate_id
             """,
-            (attempts, before),
-        ).fetchall()
-        return [self._candidate_from_row(row) for row in rows]
+            (max_attempts,),
+        )
+        cooldown_days = (1, 2, 4, 7)
+        for row in rows:
+            tier = min(row["attempts"] - max_attempts, len(cooldown_days) - 1)
+            try:
+                last_failure = datetime.fromisoformat(row["updated_at"])
+            except ValueError:
+                continue
+            if last_failure.tzinfo is not None and now - last_failure >= timedelta(days=cooldown_days[tier]):
+                return [self.get_candidate(row["candidate_id"])]
+        return []
 
     def get_candidate(self, candidate_id: str) -> dict[str, Any]:
         row = self._execute(

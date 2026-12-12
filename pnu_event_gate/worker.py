@@ -53,7 +53,7 @@ def run_watch_cycle(
             events_url=events_url,
             include_baseline=include_baseline,
         )
-        candidates = _pending_candidates(store, max_attempts)[:process_limit]
+        candidates = _pending_candidates(store, max_attempts, process_limit)
         client: AIClient | None = None
         processed: list[dict[str, Any]] = []
         for candidate in candidates:
@@ -451,7 +451,9 @@ def persist_user_notification(
     )
 
 
-def _pending_candidates(store: NoticeStore, max_attempts: int = 5) -> list[dict[str, Any]]:
+def _pending_candidates(
+    store: NoticeStore, max_attempts: int = 5, process_limit: int = 20,
+) -> list[dict[str, Any]]:
     now = datetime.fromisoformat(now_iso())
     stale_before = now - timedelta(minutes=30)
     stale = []
@@ -468,7 +470,9 @@ def _pending_candidates(store: NoticeStore, max_attempts: int = 5) -> list[dict[
         *store.list_candidates(status="failed_retryable"),
         *stale,
     ]
-    # Give a previously exhausted provider request one later opportunity after
-    # the outage clears. Keep ambiguous decisions in the review queue.
-    recovery = store.deferred_analysis_retry(max_attempts, (now - timedelta(days=1)).isoformat())
-    return sorted(candidates, key=lambda item: (item["created_at"], item["candidate_id"])) + recovery
+    candidates.sort(key=lambda item: (item["created_at"], item["candidate_id"]))
+    if process_limit == 1 and candidates:
+        return candidates[:1]
+    # Reserve at most one slot for recovery so both queues advance under load.
+    recovery = store.deferred_analysis_retry(max_attempts, now)
+    return candidates[:process_limit - len(recovery)] + recovery
