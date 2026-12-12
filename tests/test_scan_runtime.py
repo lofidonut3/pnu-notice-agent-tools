@@ -12,6 +12,42 @@ from pnu_event_gate.state import Cursor
 from pnu_event_gate.store import NoticeStore
 
 
+@pytest.mark.parametrize("missing_archive_item", [False, True])
+def test_hosted_cycle_reports_scan_with_no_matches(tmp_path, capsys, missing_archive_item):
+    feed_path = _write_feed(tmp_path)
+    if missing_archive_item:
+        archive_path = tmp_path / "archive" / "2026-06.json"
+        archive = json.loads(archive_path.read_text(encoding="utf-8"))
+        archive["items"].pop()
+        archive_path.write_text(json.dumps(archive), encoding="utf-8")
+
+    db_path = tmp_path / "cycle.sqlite3"
+    with NoticeStore(db_path) as store:
+        profile = json.loads(_write_profile(tmp_path).read_text(encoding="utf-8"))
+        profile["thresholds"] = {"candidate": 1000, "invoke_agent": 1000}
+        store.upsert_profile(profile, now="2026-06-05T12:00:00+09:00")
+        store.commit()
+
+    exit_code = main([
+        "run-watch-cycle", "--events-url", str(feed_path), "--db", str(db_path),
+        "--include-baseline", "--no-send", "--summary-only", "--fail-on-error",
+    ])
+    summary = json.loads(capsys.readouterr().out)
+    assert exit_code == int(missing_archive_item)
+    assert summary["error_count"] == summary["scan"]["warning_count"] == int(missing_archive_item)
+    assert summary["scan"]["input_event_count"] == summary["scan"]["selected_event_count"] == 2
+    assert summary["scan"]["candidate_count"] == summary["candidate_count"] == 0
+    with NoticeStore(db_path) as store:
+        runs = {run["command"]: run for run in store.list_runs()}
+        scan, cycle = runs["scan"], runs["run-watch-cycle"]
+        assert scan["input_event_count"] == cycle["input_event_count"] == 2
+        assert scan["warnings"] == cycle["warnings"]
+        assert scan["status"] == cycle["status"] == summary["status"]
+        if missing_archive_item:
+            assert "archive item not found" in cycle["warnings"][0]
+            assert "event-academic" not in json.dumps(summary)
+
+
 @pytest.mark.parametrize("has_heartbeat", [True, False])
 def test_quiet_scan_uses_poll_heartbeat_with_legacy_fallback(tmp_path, has_heartbeat):
     feed_path = _write_feed(tmp_path)

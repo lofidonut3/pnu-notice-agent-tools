@@ -47,11 +47,13 @@ def run_watch_cycle(
     started_at = now_iso()
     run_id = store.start_run(command="run-watch-cycle", started_at=started_at)
     store.commit()
+    scan_payload = None
     try:
         scan_payload = run_scan(
             store=store,
             events_url=events_url,
             include_baseline=include_baseline,
+            report_empty=True,
         )
         candidates = _pending_candidates(store, max_attempts, process_limit)
         client: AIClient | None = None
@@ -80,11 +82,12 @@ def run_watch_cycle(
             limit=send_limit,
             max_attempts=max_attempts,
         )
-        warnings = [
+        warnings = list((scan_payload or {}).get("warnings") or [])
+        warnings.extend(
             str(item["error"])
             for item in [*processed, *deliveries]
             if item.get("error")
-        ]
+        )
         store.finish_run(
             run_id,
             finished_at=now_iso(),
@@ -109,7 +112,8 @@ def run_watch_cycle(
             run_id,
             finished_at=now_iso(),
             status="failed",
-            warnings=[f"{type(error).__name__}: {error}"],
+            input_event_count=int((scan_payload or {}).get("input_event_count") or 0),
+            warnings=[*((scan_payload or {}).get("warnings") or []), f"{type(error).__name__}: {error}"],
         )
         store.commit()
         raise
