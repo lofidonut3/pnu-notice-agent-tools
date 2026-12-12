@@ -2,6 +2,11 @@ name: Test SMTP delivery
 
 on:
   workflow_dispatch:
+    inputs:
+      connectivity_only:
+        description: "Check TLS, authentication and the configured email envelope without sending a message"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,7 +48,12 @@ jobs:
             fi
           done
 
+      - name: Check SMTP envelope
+        if: inputs.connectivity_only
+        run: python -m pnu_event_gate.smtp_connectivity
+
       - name: Send SMTP smoke-test email
+        if: ${{ !inputs.connectivity_only }}
         run: |
           python - <<'PY'
           import os
