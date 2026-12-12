@@ -61,6 +61,13 @@ class NvidiaClient:
             "stream": False,
         }
         response = self._post_json("/chat/completions", payload)
+        choices = response.get("choices")
+        if (isinstance(choices, list) and choices and isinstance(choices[0], dict)
+                and choices[0].get("finish_reason") == "length" and 0 < max_tokens < 8192):
+            # A partial JSON object cannot drive a notification decision.
+            response = self._post_json("/chat/completions", {
+                **payload, "max_tokens": min(2 * max_tokens, 8192),
+            })
         try:
             choice = response["choices"][0]
             if choice.get("finish_reason") == "length":
