@@ -55,3 +55,15 @@ def test_chat_rejects_truncated_nested_json_before_extracting_inner_objects(monk
     })
     with pytest.raises(NvidiaAPIError, match="truncated"):
         client.chat_json(messages=[])
+
+
+def test_chat_retries_truncation_once_with_more_output_room(monkeypatch):
+    client = NvidiaClient(api_key="test")
+    budgets = []
+    def post(path, payload):
+        budgets.append(payload["max_tokens"])
+        finish = "length" if len(budgets) == 1 else "stop"
+        return {"choices": [{"finish_reason": finish, "message": {"content": '{"ok":true}'}}]}
+    monkeypatch.setattr(client, "_post_json", post)
+    assert client.chat_json(messages=[], max_tokens=1800) == {"ok": True}
+    assert budgets == [1800, 3600]

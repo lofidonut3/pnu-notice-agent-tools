@@ -176,6 +176,23 @@ def test_stale_processing_candidate_is_recovered(tmp_path: Path) -> None:
         assert [item["candidate_id"] for item in recovered] == ["candidate-1"]
 
 
+def test_deferred_provider_retry_is_bounded_to_enabled_unprocessed_candidates(tmp_path):
+    now = "2026-03-01T00:00:00+09:00"
+    with NoticeStore(tmp_path / "state.sqlite3") as store:
+        store.upsert_profile({"id": "watch-1", "revision": "1"}, now=now)
+        store.insert_candidate(_candidate())
+        store._execute(
+            "update candidates set status='needs_attention', attempts=5, updated_at=?, last_error=?",
+            (now, "NvidiaAPIError: NVIDIA JSON response was truncated at the output limit"),
+        )
+        assert not store.deferred_analysis_retry(5, "2026-02-28T00:00:00+09:00")
+        assert len(store.deferred_analysis_retry(5, now)) == 1
+        store._execute("update candidates set attempts=6")
+        assert not store.deferred_analysis_retry(5, now)
+        store._execute("update candidates set attempts=5, last_error='analysis remained uncertain'")
+        assert not store.deferred_analysis_retry(5, now)
+
+
 def _candidate() -> dict[str, Any]:
     return {
         "candidate_id": "candidate-1",
