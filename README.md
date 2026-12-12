@@ -209,6 +209,11 @@ The worker creates and migrates its tables
 on connection. The database role therefore needs schema/table creation and normal
 read/write privileges.
 
+To check SMTP from the hosted runner, open the **Test SMTP delivery** workflow
+and select `connectivity_only`. It verifies STARTTLS, login, and the configured
+sender and recipient, then resets the transaction. The default manual run sends
+a test email to the configured recipient.
+
 Each `scan` and `run-watch-cycle` invocation writes a durable row to the `runs`
 table. `python3 run.py status --db "$PNU_DATABASE_URL" --pretty` reports run counts
 by outcome and the latest run, including warnings and event/candidate counts. This
