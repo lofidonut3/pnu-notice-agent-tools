@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "checked_at": "2026-12-18T01:57:03.148806+09:00",
+  "checked_at": "2026-12-19T04:17:11.937912+09:00",
   "status": "degraded",
-  "feed_generated_at": "2026-12-18T01:32:42+09:00",
-  "latest_cycle_at": "2026-12-18T01:39:39.335308+09:00",
+  "feed_generated_at": "2026-12-19T03:52:30+09:00",
+  "latest_cycle_at": "2026-12-19T04:09:43.915514+09:00",
   "issues": [
     {
       "fingerprint": "candidate-needs-attention",
