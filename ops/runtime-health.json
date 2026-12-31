@@ -1,15 +1,10 @@
 {
   "schema_version": 1,
-  "checked_at": "2026-12-31T16:24:56.418470+09:00",
+  "checked_at": "2027-01-01T00:46:13.212762+09:00",
   "status": "degraded",
-  "feed_generated_at": "2026-12-31T15:02:24+09:00",
-  "latest_cycle_at": "2026-12-31T15:35:46.425113+09:00",
+  "feed_generated_at": "2027-01-01T00:07:28+09:00",
+  "latest_cycle_at": "2027-01-01T00:25:04.370655+09:00",
   "issues": [
-    {
-      "fingerprint": "watch-cycle-degraded",
-      "component": "worker",
-      "severity": "warning"
-    },
     {
       "fingerprint": "candidate-needs-attention",
       "component": "analysis",
